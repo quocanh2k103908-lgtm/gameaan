@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dino Game</title>
+
+<style>
+body{margin:0;overflow:hidden;font-family:Arial;}
+canvas{display:block;}
+
+.menu{
+    position:absolute;
+    top:40%;
+    left:50%;
+    transform:translateX(-50%);
+    background:white;
+    padding:20px;
+    border-radius:10px;
+    text-align:center;
+}
+
+#failBox{
+    position:absolute;
+    top:35%;
+    left:50%;
+    transform:translateX(-50%);
+    background:#ffecec;
+    padding:25px;
+    border-radius:10px;
+    text-align:center;
+    display:none;
+}
+
+#rotateWarning{
+    position:fixed;
+    top:0;left:0;
+    width:100%;
+    height:100%;
+    background:black;
+    color:white;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    text-align:center;
+    font-size:24px;
+    z-index:999;
+    display:none;
+}
+</style>
+</head>
+
+<body>
+
+<div id="rotateWarning">🔄 Xoay ngang màn hình để chơi</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="startMenu" class="menu">
+    <h2>Dino Game</h2>
+    <button onclick="startGame()">Start</button>
+</div>
+
+<div id="failBox">
+    <h3>❌ Bạn đã trả lời sai 3 câu</h3>
+    <p>Cùng làm lại nào!</p>
+    <button onclick="restart()">Chơi lại</button>
+</div>
+
+<div id="questionBox" class="menu" style="display:none;"></div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+let groundY=0;
+
+// ===== ORIENTATION =====
+function checkOrientation(){
+    if(window.innerHeight > window.innerWidth){
+        document.getElementById("rotateWarning").style.display="flex";
+        gameRunning=false;
+    }else{
+        document.getElementById("rotateWarning").style.display="none";
+    }
+}
+window.addEventListener("resize",checkOrientation);
+window.addEventListener("orientationchange",checkOrientation);
+
+// ===== RESIZE =====
+function resize(){
+    canvas.width=window.innerWidth;
+    canvas.height=window.innerHeight;
+    groundY=canvas.height-120;
+}
+window.addEventListener("resize",resize);
+resize();
+checkOrientation();
+
+// ===== ẢNH =====
+const playerImg=new Image(); playerImg.src="player.png";
+const spike1Img=new Image(); spike1Img.src="gai1.jpg";
+const spike2Img=new Image(); spike2Img.src="gai2.png";
+const bgImg=new Image(); bgImg.src="bg1.png";
+
+// ===== PLAYER =====
+let player={x:100,y:0,w:80,h:80,vy:0,jumping:false};
+let gravity=1;
+
+// ===== GAME =====
+let obstacles=[],nextSpawn=0;
+let score=0,lives=3,asking=false,gameRunning=false;
+
+// ===== QUIZ =====
+let currentIndex=0;
+let currentQ=null;
+
+const questions=[
+{q:"Cụ Phó bảng Nguyễn Sinh Sắc sinh năm nào và quê ở đâu?",options:["1862 – Nghệ An","1863 – Nam Định","1862 – Hà Tĩnh","1863 – Nghệ An"],correct:3},
+{q:"Thân mẫu của Chủ tịch Hồ Chí Minh, vợ của cụ Nguyễn Sinh Sắc là ai?",options:["Bà Hoàng Thị Loan","Bà Nguyễn Thị Thanh","Bà Lê Thị Huệ","Bà Trương Thị Thử"],correct:0},
+{q:"Năm 1901, cụ Nguyễn Sinh Sắc đỗ học vị gì trong kỳ thi Đình?",options:["Tiến sĩ","Phó bảng","Cử nhân","Tú tài"],correct:1},
+{q:"Cụ Nguyễn Sinh Sắc từng giữ chức quan gì tại huyện Bình Khê (Bình Định)?",options:["Tri phủ","Tri huyện","Đốc học","Thừa phái"],correct:1},
+{q:"Sau khi từ quan, cụ Nguyễn Sinh Sắc đã đi vào miền Nam để làm gì?",options:["Buôn bán kinh doanh","Dạy học và bốc thuốc chữa bệnh cho nhân dân","Tiếp tục làm quan","Tìm đường sang Pháp"],correct:1},
+{q:"Địa danh nào ở Đồng Tháp là nơi cụ sống những năm cuối đời?",options:["Sa Đéc","Cao Lãnh","Lấp Vò","Hồng Ngự"],correct:1},
+{q:"Cụ qua đời vào ngày nào?",options:["27/10 AL","26/11 DL","19/5 DL","Cả A và B"],correct:3},
+{q:"Khu di tích nằm ở đường nào?",options:["Phạm Hữu Lầu","Nguyễn Huệ","Lý Thường Kiệt","Lê Lợi"],correct:0},
+{q:"Công trình nổi bật nhất?",options:["Tượng đài","Mộ vòm sò","Nhà sàn","Bảo tàng"],correct:1},
+{q:"Có bao nhiêu con rồng?",options:["5","7","9","11"],correct:2},
+{q:"Ý nghĩa 9 con rồng?",options:["Danh vọng","Cửu Long","Con cái","Trang trí"],correct:1},
+{q:"Công trình mô phỏng Hà Nội?",options:["Chùa Một Cột","Lăng Bác","Nhà sàn + ao cá","Văn Miếu"],correct:2},
+{q:"Khu di tích được xếp hạng quốc gia năm nào?",options:["1975","1992","2000","2010"],correct:1},
+{q:"Lễ giỗ cụ diễn ra ngày nào?",options:["27/10 AL","19/5","2/9","10/3"],correct:0},
+{q:'Tại khu di tích, phần "Làng Hòa An xưa" phục dựng nhằm mục đích gì?',options:["Ẩm thực","Tái hiện đời sống","Giải trí","Họp"],correct:1}
+];
+
+// ===== JUMP =====
+function jump(){
+    if(!player.jumping && !asking && gameRunning){
+        player.vy=-20;
+        player.jumping=true;
+    }
+}
+document.addEventListener("keydown",e=>{if(e.code==="Space")jump();});
+canvas.addEventListener("mousedown",jump);
+canvas.addEventListener("touchstart",e=>{e.preventDefault();jump();});
+
+// ===== START =====
+function startGame(){
+    document.getElementById("startMenu").style.display="none";
+    document.getElementById("failBox").style.display="none";
+
+    player.y=groundY-player.h;
+
+    obstacles=[];
+    score=0;
+    lives=3;
+    nextSpawn=0;
+    currentIndex=0;
+
+    gameRunning=true;
+}
+
+// ===== RESTART =====
+function restart(){
+    startGame();
+}
+
+// ===== UPDATE =====
+function update(){
+    if(!gameRunning || asking) return;
+
+    player.vy+=gravity;
+    player.y+=player.vy;
+
+    if(player.y>=groundY-player.h){
+        player.y=groundY-player.h;
+        player.jumping=false;
+    }
+
+    if(nextSpawn<=0){
+        let isDouble=Math.random()<0.5;
+
+        obstacles.push({
+            x:canvas.width,
+            y:groundY-60,
+            w:isDouble?100:50,
+            h:60,
+            type:isDouble?2:1
+        });
+
+        nextSpawn=Math.random()*600+500;
+    }
+
+    obstacles.forEach(o=>o.x-=7);
+    nextSpawn-=7;
+
+    for(let o of obstacles){
+        let padding=(o.type===2)?15:10;
+
+        if(player.x+padding<o.x+o.w-padding &&
+           player.x+player.w-padding>o.x+padding &&
+           player.y+padding<o.y+o.h-padding &&
+           player.y+player.h-padding>o.y+padding){
+            gameRunning=false;
+        }
+    }
+
+    score++;
+
+    if(score%500===0 && !asking){
+        askQuestion();
+    }
+}
+
+// ===== DRAW =====
+function draw(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    ctx.drawImage(bgImg,0,0,canvas.width,canvas.height);
+
+    ctx.drawImage(playerImg,player.x,player.y,player.w,player.h);
+
+    obstacles.forEach(o=>{
+        ctx.drawImage(o.type===1?spike1Img:spike2Img,o.x,o.y,o.w,o.h);
+    });
+
+    ctx.fillStyle="black";
+    ctx.font="22px Arial";
+    ctx.fillText("Score: "+score,20,40);
+    ctx.fillText("❤️".repeat(lives),20,70);
+    ctx.fillText("Câu: "+currentIndex+"/15",20,100);
+}
+
+// ===== LOOP =====
+function loop(){
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+loop();
+
+// ===== QUIZ =====
+function askQuestion(){
+    asking=true;
+    currentQ=questions[currentIndex];
+
+    let box=document.getElementById("questionBox");
+
+    let html=`<p>${currentQ.q}</p>`;
+    currentQ.options.forEach((opt,i)=>{
+        html+=`<button onclick="answer(${i})">${opt}</button><br>`;
+    });
+
+    box.innerHTML=html;
+    box.style.display="block";
+}
+
+function answer(i){
+    asking=false;
+    document.getElementById("questionBox").style.display="none";
+
+    if(i!==currentQ.correct){
+        lives--;
+        if(lives<=0){
+            document.getElementById("failBox").style.display="block";
+            return;
+        }
+    }
+
+    currentIndex++;
+
+    if(currentIndex>=questions.length){
+        alert("🎉 Hoàn thành 15 câu!");
+        restart();
+    }
+}
+</script>
+
+</body>
+</html>
